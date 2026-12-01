@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -82,6 +83,28 @@ class ScannerRobustnessTest {
             assertFalse(result.skippedFiles().get(0).reason().isBlank());
         } finally {
             Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
+    void doesNotReportUnreadableDirectoriesTheScanExcludes() throws IOException {
+        Assumptions.assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "POSIX permission bits are required");
+
+        Path target = Files.createDirectory(root.resolve("target"));
+        Path testRoot = Files.createDirectories(root.resolve("src/test/java"));
+        Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("---------"));
+        Files.setPosixFilePermissions(testRoot, PosixFilePermissions.fromString("---------"));
+
+        try {
+            Assumptions.assumeFalse(Files.isReadable(target), "directory is still readable (running as root?)");
+
+            ScanResult result = new Scanner(Set.of("target"), true).scan(root);
+
+            assertTrue(result.skippedFiles().isEmpty());
+        } finally {
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rwx------"));
+            Files.setPosixFilePermissions(testRoot, PosixFilePermissions.fromString("rwx------"));
         }
     }
 

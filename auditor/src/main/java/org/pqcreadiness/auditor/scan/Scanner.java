@@ -208,6 +208,9 @@ public final class Scanner {
                     if (file.equals(root)) {
                         throw exc;
                     }
+                    if (isPruned(root, file)) {
+                        return FileVisitResult.CONTINUE;
+                    }
                     String relative = relativize(root, file);
                     skippedFiles.add(new SkippedFile(relative, exceptionReason(exc, relative)));
                     return FileVisitResult.CONTINUE;
@@ -218,6 +221,15 @@ public final class Scanner {
         }
         sources.sort(Comparator.naturalOrder());
         return sources;
+    }
+
+    /** Whether a directory that failed to open is one the scan would have left out anyway. */
+    private boolean isPruned(Path root, Path directory) {
+        return (directory.getFileName() != null
+                && excludedDirectoryNames.contains(directory.getFileName().toString()))
+                || isExcluded(root, directory)
+                || (skipTestSources
+                        && TestSources.isTestSourcePath(relativize(root, directory) + "/"));
     }
 
     /** Whether any directory between the root and the file has an excluded name. */
