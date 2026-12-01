@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitResult;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -189,6 +190,7 @@ public final class Scanner {
             return isJava(root) ? List.of(root) : List.of();
         }
         List<Path> sources = new ArrayList<>();
+        List<SkippedFile> walkFailures = new ArrayList<>();
         try {
             Files.walkFileTree(root, new SimpleFileVisitor<>() {
                 @Override
@@ -212,15 +214,39 @@ public final class Scanner {
                         return FileVisitResult.CONTINUE;
                     }
                     String relative = relativize(root, file);
-                    skippedFiles.add(new SkippedFile(relative, exceptionReason(exc, relative)));
+                    String reason = Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)
+                            ? unreadableDirectoryReason(exc)
+                            : exceptionReason(exc, relative);
+                    walkFailures.add(new SkippedFile(relative, reason));
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+                    if (exc == null) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    if (dir.equals(root)) {
+                        throw exc;
+                    }
+                    if (!isPruned(root, dir)) {
+                        walkFailures.add(new SkippedFile(relativize(root, dir), unreadableDirectoryReason(exc)));
+                    }
                     return FileVisitResult.CONTINUE;
                 }
             });
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to walk source root: " + root, e);
         }
+        walkFailures.sort(Comparator.comparing(SkippedFile::path));
+        skippedFiles.addAll(walkFailures);
         sources.sort(Comparator.naturalOrder());
         return sources;
+    }
+
+    private static String unreadableDirectoryReason(IOException exception) {
+        return "Directory could not be read, its contents were not scanned ("
+                + exception.getClass().getSimpleName() + ")";
     }
 
     /** Whether a directory that failed to open is one the scan would have left out anyway. */
