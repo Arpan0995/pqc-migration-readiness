@@ -19,9 +19,13 @@ public final class FragilityRules {
      * Sentinel buffer sizes that correspond to classical key/signature/curve widths
      * (F1). A {@code new byte[C]} or {@code ByteBuffer.allocate(C)} sized to one of
      * these near crypto code will not hold a multi-KB PQC artifact.
+     *
+     * <p>P-256: 32 (field element), 65 (uncompressed point). P-384: 48 (field
+     * element), 96 (raw r||s signature, or a point without the 0x04 tag), 97
+     * (uncompressed point).
      */
     public static final Set<Integer> SENTINEL_SIZES = Set.of(
-            32, 64, 65, 70, 72, 91, 128, 256, 294, 384, 512);
+            32, 48, 64, 65, 70, 72, 91, 96, 97, 128, 256, 294, 384, 512);
 
     /** KeyStore types that indicate persisted key material / certificate chains (F6). */
     public static final Set<String> KEYSTORE_TYPES = Set.of(

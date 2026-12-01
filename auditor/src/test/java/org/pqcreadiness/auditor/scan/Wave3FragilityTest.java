@@ -49,6 +49,36 @@ class Wave3FragilityTest {
     }
 
     @Test
+    void p384FieldElementBufferTagsColocatedSignatureWithF1() throws IOException {
+        List<Finding> f = scan("P1", """
+                package fixture;
+                import java.security.Signature;
+                class P1 { void m() throws Exception {
+                    byte[] scalar = new byte[48];
+                    Signature.getInstance("SHA384withECDSA");
+                } }
+                """);
+        Finding sig = ruled(f, "JCA-SIG-ECDSA").orElseThrow();
+        assertTrue(sig.fragility().contains("F1"), "a P-384 field-element buffer should tag F1");
+    }
+
+    @Test
+    void p384PointBufferTagsColocatedKeyAgreementWithF1() throws IOException {
+        List<Finding> f = scan("P2", """
+                package fixture;
+                import java.nio.ByteBuffer;
+                import javax.crypto.KeyAgreement;
+                class P2 { void m() throws Exception {
+                    ByteBuffer point = ByteBuffer.allocate(97);
+                    byte[] rawSig = new byte[96];
+                    KeyAgreement.getInstance("ECDH");
+                } }
+                """);
+        Finding ka = ruled(f, "JCA-KA-ECDH").orElseThrow();
+        assertTrue(ka.fragility().contains("F1"), "a P-384 uncompressed-point buffer should tag F1");
+    }
+
+    @Test
     void byteBufferAllocateTagsColocatedWithF1() throws IOException {
         List<Finding> f = scan("B", """
                 package fixture;
