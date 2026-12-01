@@ -1,13 +1,20 @@
 package org.pqcreadiness.auditor.scan;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import org.pqcreadiness.auditor.model.SkippedFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +54,92 @@ class ScannerRobustnessTest {
         assertEquals("Bad.java", result.skippedFiles().get(0).path());
         assertFalse(result.skippedFiles().get(0).reason().isBlank());
         assertFalse(result.fileLineCounts().containsKey("Bad.java"));
+    }
+
+    @Test
+    void skipsUnreadableDirectoryAndContinuesScanning() throws IOException {
+        Assumptions.assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "POSIX permission bits are required");
+
+        Path ok = Files.createDirectory(root.resolve("ok"));
+        Files.writeString(ok.resolve("G.java"), """
+                import java.security.KeyPairGenerator;
+                class G {
+                    void generate() throws Exception {
+                        KeyPairGenerator.getInstance("RSA");
+                    }
+                }
+                """);
+        Path locked = Files.createDirectory(root.resolve("locked"));
+        Files.writeString(locked.resolve("Hidden.java"), "class Hidden {}");
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("---------"));
+
+        try {
+            // the superuser can read any directory regardless of its mode bits
+            Assumptions.assumeFalse(Files.isReadable(locked), "directory is still readable (running as root?)");
+
+            ScanResult result = new Scanner().scan(root);
+
+            assertEquals(1, result.findings().size());
+            assertTrue(result.fileLineCounts().containsKey("ok/G.java"));
+            assertEquals(1, result.skippedFiles().size());
+            assertEquals("locked", result.skippedFiles().get(0).path());
+            assertTrue(result.skippedFiles().get(0).reason().startsWith("Directory could not be read"));
+            assertTrue(result.skippedFiles().get(0).reason().contains("AccessDeniedException"));
+        } finally {
+            Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
+    void reportsUnreadableDirectoriesInPathOrder() throws IOException {
+        Assumptions.assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "POSIX permission bits are required");
+
+        List<Path> locked = new ArrayList<>();
+        for (String name : List.of("zeta", "alpha", "mid")) {
+            Path dir = Files.createDirectory(root.resolve(name));
+            Files.writeString(dir.resolve("Hidden.java"), "class Hidden {}");
+            locked.add(dir);
+        }
+        for (Path dir : locked) {
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("---------"));
+        }
+
+        try {
+            Assumptions.assumeFalse(Files.isReadable(locked.get(0)), "directory is still readable (running as root?)");
+
+            ScanResult result = new Scanner().scan(root);
+
+            assertEquals(List.of("alpha", "mid", "zeta"),
+                    result.skippedFiles().stream().map(SkippedFile::path).toList());
+        } finally {
+            for (Path dir : locked) {
+                Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+            }
+        }
+    }
+
+    @Test
+    void doesNotReportUnreadableDirectoriesTheScanExcludes() throws IOException {
+        Assumptions.assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "POSIX permission bits are required");
+
+        Path target = Files.createDirectory(root.resolve("target"));
+        Path testRoot = Files.createDirectories(root.resolve("src/test/java"));
+        Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("---------"));
+        Files.setPosixFilePermissions(testRoot, PosixFilePermissions.fromString("---------"));
+
+        try {
+            Assumptions.assumeFalse(Files.isReadable(target), "directory is still readable (running as root?)");
+
+            ScanResult result = new Scanner(Set.of("target"), true).scan(root);
+
+            assertTrue(result.skippedFiles().isEmpty());
+        } finally {
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rwx------"));
+            Files.setPosixFilePermissions(testRoot, PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test

@@ -11,7 +11,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -68,9 +72,9 @@ public final class Scanner {
      * available so cross-file algorithm constants ({@code Type.FIELD}) resolve.
      */
     public ScanResult scan(Path root) {
-        List<Path> sources = javaSources(root);
-        Map<String, Integer> lineCounts = new LinkedHashMap<>();
         List<SkippedFile> skippedFiles = new ArrayList<>();
+        List<Path> sources = javaSources(root, skippedFiles);
+        Map<String, Integer> lineCounts = new LinkedHashMap<>();
 
         // Pass 1: parse all files, keeping the successfully parsed units.
         List<ParsedFile> parsed = new ArrayList<>();
@@ -181,21 +185,77 @@ public final class Scanner {
         }
     }
 
-    private List<Path> javaSources(Path root) {
+    private List<Path> javaSources(Path root, List<SkippedFile> skippedFiles) {
         if (Files.isRegularFile(root)) {
             return isJava(root) ? List.of(root) : List.of();
         }
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(Files::isRegularFile)
-                    .filter(Scanner::isJava)
-                    .filter(source -> !isExcluded(root, source))
-                    .filter(source -> !skipTestSources
-                            || !TestSources.isTestSourcePath(relativize(root, source)))
-                    .sorted(Comparator.naturalOrder())
-                    .toList();
+        List<Path> sources = new ArrayList<>();
+        List<SkippedFile> walkFailures = new ArrayList<>();
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (Files.isRegularFile(file)
+                            && isJava(file)
+                            && !isExcluded(root, file)
+                            && (!skipTestSources
+                                    || !TestSources.isTestSourcePath(relativize(root, file)))) {
+                        sources.add(file);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exc) throws IOException {
+                    if (file.equals(root)) {
+                        throw exc;
+                    }
+                    if (isPruned(root, file)) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    String relative = relativize(root, file);
+                    String reason = Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)
+                            ? unreadableDirectoryReason(exc)
+                            : exceptionReason(exc, relative);
+                    walkFailures.add(new SkippedFile(relative, reason));
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+                    if (exc == null) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    if (dir.equals(root)) {
+                        throw exc;
+                    }
+                    if (!isPruned(root, dir)) {
+                        walkFailures.add(new SkippedFile(relativize(root, dir), unreadableDirectoryReason(exc)));
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to walk source root: " + root, e);
         }
+        walkFailures.sort(Comparator.comparing(SkippedFile::path));
+        skippedFiles.addAll(walkFailures);
+        sources.sort(Comparator.naturalOrder());
+        return sources;
+    }
+
+    private static String unreadableDirectoryReason(IOException exception) {
+        return "Directory could not be read, its contents were not scanned ("
+                + exception.getClass().getSimpleName() + ")";
+    }
+
+    /** Whether a directory that failed to open is one the scan would have left out anyway. */
+    private boolean isPruned(Path root, Path directory) {
+        return (directory.getFileName() != null
+                && excludedDirectoryNames.contains(directory.getFileName().toString()))
+                || isExcluded(root, directory)
+                || (skipTestSources
+                        && TestSources.isTestSourcePath(relativize(root, directory) + "/"));
     }
 
     /** Whether any directory between the root and the file has an excluded name. */
