@@ -71,9 +71,9 @@ public final class Scanner {
      * available so cross-file algorithm constants ({@code Type.FIELD}) resolve.
      */
     public ScanResult scan(Path root) {
-        List<Path> sources = javaSources(root);
-        Map<String, Integer> lineCounts = new LinkedHashMap<>();
         List<SkippedFile> skippedFiles = new ArrayList<>();
+        List<Path> sources = javaSources(root, skippedFiles);
+        Map<String, Integer> lineCounts = new LinkedHashMap<>();
 
         // Pass 1: parse all files, keeping the successfully parsed units.
         List<ParsedFile> parsed = new ArrayList<>();
@@ -184,7 +184,7 @@ public final class Scanner {
         }
     }
 
-    private List<Path> javaSources(Path root) {
+    private List<Path> javaSources(Path root, List<SkippedFile> skippedFiles) {
         if (Files.isRegularFile(root)) {
             return isJava(root) ? List.of(root) : List.of();
         }
@@ -208,6 +208,8 @@ public final class Scanner {
                     if (file.equals(root)) {
                         throw exc;
                     }
+                    String relative = relativize(root, file);
+                    skippedFiles.add(new SkippedFile(relative, exceptionReason(exc, relative)));
                     return FileVisitResult.CONTINUE;
                 }
             });

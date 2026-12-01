@@ -77,6 +77,9 @@ class ScannerRobustnessTest {
 
             assertEquals(1, result.findings().size());
             assertTrue(result.fileLineCounts().containsKey("ok/G.java"));
+            assertEquals(1, result.skippedFiles().size());
+            assertEquals("locked", result.skippedFiles().get(0).path());
+            assertFalse(result.skippedFiles().get(0).reason().isBlank());
         } finally {
             Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
         }
