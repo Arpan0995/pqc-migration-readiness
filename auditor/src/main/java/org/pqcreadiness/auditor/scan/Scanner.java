@@ -11,7 +11,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -185,17 +188,34 @@ public final class Scanner {
         if (Files.isRegularFile(root)) {
             return isJava(root) ? List.of(root) : List.of();
         }
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(Files::isRegularFile)
-                    .filter(Scanner::isJava)
-                    .filter(source -> !isExcluded(root, source))
-                    .filter(source -> !skipTestSources
-                            || !TestSources.isTestSourcePath(relativize(root, source)))
-                    .sorted(Comparator.naturalOrder())
-                    .toList();
+        List<Path> sources = new ArrayList<>();
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (Files.isRegularFile(file)
+                            && isJava(file)
+                            && !isExcluded(root, file)
+                            && (!skipTestSources
+                                    || !TestSources.isTestSourcePath(relativize(root, file)))) {
+                        sources.add(file);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exc) throws IOException {
+                    if (file.equals(root)) {
+                        throw exc;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to walk source root: " + root, e);
         }
+        sources.sort(Comparator.naturalOrder());
+        return sources;
     }
 
     /** Whether any directory between the root and the file has an excluded name. */
