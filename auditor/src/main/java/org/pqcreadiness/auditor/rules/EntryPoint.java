@@ -41,6 +41,12 @@ public enum EntryPoint {
             return inSet(algorithm, VulnerableAlgorithms.KEY_AGREEMENT);
         }
     },
+    KEM("KEM", Category.KEY_ESTABLISHMENT, "JCA-KEM") {
+        @Override
+        public Optional<String> match(String algorithm) {
+            return inSet(algorithm, VulnerableAlgorithms.KEM);
+        }
+    },
     SIGNATURE("Signature", Category.SIGNATURE, "JCA-SIG") {
         @Override
         public Optional<String> match(String algorithm) {

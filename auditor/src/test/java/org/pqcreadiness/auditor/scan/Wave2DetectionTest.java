@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Wave-2 detection tests: extended JCA entry points (Signature, KeyAgreement,
- * KeyFactory) and concrete key-type coupling (F4). See
+ * KeyFactory, KEM) and concrete key-type coupling (F4). See
  * {@code docs/research/02-detection-rule-catalog.md} &sect;3&ndash;4.
  */
 class Wave2DetectionTest {
@@ -108,6 +108,42 @@ class Wave2DetectionTest {
         assertEquals(1, f.size());
         assertEquals("JCA-KA-ECDH", f.get(0).ruleId());
         assertEquals(Category.KEY_ESTABLISHMENT, f.get(0).category());
+    }
+
+    @Test
+    void flagsDhKem() throws IOException {
+        List<Finding> f = scanClass("K1", """
+                package fixture;
+                import javax.crypto.KEM;
+                class K1 { void m() throws Exception { KEM.getInstance("DHKEM"); } }
+                """);
+        assertEquals(1, f.size());
+        assertEquals("JCA-KEM-DHKEM", f.get(0).ruleId());
+        assertEquals(Category.KEY_ESTABLISHMENT, f.get(0).category());
+    }
+
+    @Test
+    void flagsDhKemWithProviderAndQualifiedReceiver() throws IOException {
+        List<Finding> f = scanClass("K2", """
+                package fixture;
+                class K2 { void m() throws Exception { javax.crypto.KEM.getInstance("dhkem", "SunJCE"); } }
+                """);
+        assertEquals(1, f.size());
+        assertEquals("JCA-KEM-DHKEM", f.get(0).ruleId());
+        assertEquals(Category.KEY_ESTABLISHMENT, f.get(0).category());
+    }
+
+    @Test
+    void doesNotFlagMlKem() throws IOException {
+        List<Finding> f = scanClass("K3", """
+                package fixture;
+                import javax.crypto.KEM;
+                class K3 { void m() throws Exception {
+                    KEM.getInstance("ML-KEM-768");
+                    KEM.getInstance("ML-KEM");
+                } }
+                """);
+        assertTrue(f.isEmpty());
     }
 
     @Test

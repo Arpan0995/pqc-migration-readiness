@@ -28,6 +28,13 @@ public final class VulnerableAlgorithms {
     public static final Set<String> KEY_AGREEMENT = Set.of(
             "DH", "DIFFIEHELLMAN", "ECDH", "ECMQV", "X25519", "X448", "XDH");
 
+    /**
+     * Quantum-vulnerable algorithms for {@code javax.crypto.KEM} (JDK 21+). DHKEM is
+     * the RFC 9180 KEM over elliptic curves (P-256, P-384, P-521, X25519, X448), so it
+     * is classical key establishment behind a post-quantum-shaped API.
+     */
+    public static final Set<String> KEM = Set.of("DHKEM");
+
     /** Quantum-vulnerable algorithm tokens for {@code Cipher.getInstance}. */
     public static final Set<String> CIPHER = Set.of(
             "RSA", "ECIES", "ELGAMAL");
