@@ -2,12 +2,14 @@ package org.pqcreadiness.auditor.score;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Maps a scanned source file to the module it belongs to.
@@ -56,19 +58,38 @@ public final class ModuleResolver {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
-        List<String> dirs = new ArrayList<>();
-        try (Stream<Path> walk = Files.walk(root)) {
-            walk.filter(Files::isRegularFile)
-                    .filter(ModuleResolver::isBuildDescriptor)
-                    .map(p -> root.relativize(p.getParent() == null ? p : p.getParent()))
-                    .map(p -> p.toString().replace('\\', '/'))
-                    .distinct()
-                    .sorted(Comparator.naturalOrder())
-                    .forEach(dirs::add);
+        Set<String> dirs = new TreeSet<>();
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (Files.isRegularFile(file) && isBuildDescriptor(file)) {
+                        Path dir = file.getParent() == null ? file : file.getParent();
+                        dirs.add(root.relativize(dir).toString().replace('\\', '/'));
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exc) throws IOException {
+                    if (file.equals(root)) {
+                        throw exc;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
+                    if (exc != null && dir.equals(root)) {
+                        throw exc;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to discover modules under: " + root, e);
         }
-        return dirs;
+        return List.copyOf(dirs);
     }
 
     private static boolean isBuildDescriptor(Path path) {
