@@ -3,7 +3,6 @@ package org.pqcreadiness.agility.crypto;
 import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator;
 import org.bouncycastle.crypto.params.HKDFParameters;
-import org.bouncycastle.jcajce.spec.MLKEMParameterSpec;
 import org.pqcreadiness.agility.CryptoSuite;
 
 import javax.crypto.KEM;
@@ -15,9 +14,11 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.spec.NamedParameterSpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Key establishment across all three postures, delegating every primitive to Bouncy
@@ -33,6 +34,8 @@ public final class HybridKeyEstablishment {
 
     private static final int SECRET_LEN = 32;
     private static final byte[] HKDF_INFO = "pqc-agility/hybrid-kem/v1".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private static final Set<String> SUPPORTED_ML_KEM_PARAMETER_SETS =
+        Set.of("ML-KEM-512", "ML-KEM-768", "ML-KEM-1024");
 
     /** Recipient key material: a classical keypair and/or a PQC keypair per the suite. */
     public record RecipientKeys(KeyPair classical, KeyPair pqc) {
@@ -111,18 +114,15 @@ public final class HybridKeyEstablishment {
     }
 
     private static KeyPair newPqc(CryptoSuite suite) throws Exception {
-        KeyPairGenerator kpg = KeyPairGenerator.getInstance("ML-KEM", Providers.BC);
-        kpg.initialize(mlkemSpec(suite.pqcAlgorithm()));
-        return kpg.generateKeyPair();
-    }
+        String algorithm = suite.pqcAlgorithm();
+        if (!SUPPORTED_ML_KEM_PARAMETER_SETS.contains(algorithm)) {
+            throw new IllegalArgumentException(
+                    "Unsupported ML-KEM parameter set: " + algorithm);
+        }
 
-    private static MLKEMParameterSpec mlkemSpec(String algorithm) {
-        return switch (algorithm) {
-            case "ML-KEM-512" -> MLKEMParameterSpec.ml_kem_512;
-            case "ML-KEM-768" -> MLKEMParameterSpec.ml_kem_768;
-            case "ML-KEM-1024" -> MLKEMParameterSpec.ml_kem_1024;
-            default -> throw new IllegalArgumentException("Unsupported ML-KEM parameter set: " + algorithm);
-        };
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("ML-KEM", Providers.BC);
+        kpg.initialize(new NamedParameterSpec(algorithm));
+        return kpg.generateKeyPair();
     }
 
     /** HKDF-SHA256 over the concatenated component secrets. */
