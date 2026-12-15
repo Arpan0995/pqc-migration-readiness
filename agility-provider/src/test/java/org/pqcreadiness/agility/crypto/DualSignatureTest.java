@@ -2,12 +2,15 @@ package org.pqcreadiness.agility.crypto;
 
 import org.junit.jupiter.api.Test;
 import org.pqcreadiness.agility.CryptoSuite;
+import org.pqcreadiness.agility.Intent;
+import org.pqcreadiness.agility.Mode;
 import org.pqcreadiness.agility.Suites;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -97,5 +100,24 @@ class DualSignatureTest {
         List<byte[]> blocks = Wire.split(sig);
         assertEquals(1, blocks.size());
         assertEquals(3309, blocks.get(0).length, "ML-DSA-65 signature is 3309 bytes");
+    }
+
+    @Test
+    void rejectsUnsupportedMlDsaParameterSet() throws Exception {
+        String unsupportedAlgorithm = "ML-DSA-65-WITH-SHA512";
+        CryptoSuite suite = new CryptoSuite(
+                "SIG-UNSUPPORTED-MLDSA",
+                Intent.SIGNATURE,
+                Mode.PQC_ONLY,
+                null,
+                unsupportedAlgorithm);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> signer.generateSignerKeys(suite));
+
+        assertEquals(
+                "Unsupported ML-DSA parameter set: " + unsupportedAlgorithm,
+                exception.getMessage());
     }
 }

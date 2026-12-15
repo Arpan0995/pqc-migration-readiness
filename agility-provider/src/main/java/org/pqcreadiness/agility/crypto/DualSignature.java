@@ -11,6 +11,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.security.spec.NamedParameterSpec;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Signing across all three postures, delegating primitives to Bouncy Castle.
@@ -24,6 +25,8 @@ import java.util.List;
 public final class DualSignature {
 
     private static final String EC_CURVE = "secp256r1";
+    private static final Set<String> SUPPORTED_ML_DSA_PARAMETER_SETS =
+        Set.of("ML-DSA-44", "ML-DSA-65", "ML-DSA-87");
 
     /** Signer key material: a classical keypair and/or a PQC keypair per the suite. */
     public record SignerKeys(KeyPair classical, KeyPair pqc) {
@@ -101,8 +104,13 @@ public final class DualSignature {
     }
 
     private static KeyPair newPqc(CryptoSuite suite) throws Exception {
+        String algorithm = suite.pqcAlgorithm();
+        if (!SUPPORTED_ML_DSA_PARAMETER_SETS.contains(algorithm)) {
+            throw new IllegalArgumentException(
+                    "Unsupported ML-DSA parameter set: " + algorithm);
+        }
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("ML-DSA", Providers.BC);
-        kpg.initialize(new NamedParameterSpec(suite.pqcAlgorithm()));
+        kpg.initialize(new NamedParameterSpec(algorithm));
         return kpg.generateKeyPair();
     }
 }

@@ -18,6 +18,7 @@ import java.security.spec.NamedParameterSpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Key establishment across all three postures, delegating every primitive to Bouncy
@@ -33,6 +34,8 @@ public final class HybridKeyEstablishment {
 
     private static final int SECRET_LEN = 32;
     private static final byte[] HKDF_INFO = "pqc-agility/hybrid-kem/v1".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private static final Set<String> SUPPORTED_ML_KEM_PARAMETER_SETS =
+        Set.of("ML-KEM-512", "ML-KEM-768", "ML-KEM-1024");
 
     /** Recipient key material: a classical keypair and/or a PQC keypair per the suite. */
     public record RecipientKeys(KeyPair classical, KeyPair pqc) {
@@ -111,8 +114,14 @@ public final class HybridKeyEstablishment {
     }
 
     private static KeyPair newPqc(CryptoSuite suite) throws Exception {
+        String algorithm = suite.pqcAlgorithm();
+        if (!SUPPORTED_ML_KEM_PARAMETER_SETS.contains(algorithm)) {
+            throw new IllegalArgumentException(
+                    "Unsupported ML-KEM parameter set: " + algorithm);
+        }
+
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("ML-KEM", Providers.BC);
-        kpg.initialize(new NamedParameterSpec(suite.pqcAlgorithm()));
+        kpg.initialize(new NamedParameterSpec(algorithm));
         return kpg.generateKeyPair();
     }
 

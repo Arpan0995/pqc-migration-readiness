@@ -2,6 +2,8 @@ package org.pqcreadiness.agility.crypto;
 
 import org.junit.jupiter.api.Test;
 import org.pqcreadiness.agility.CryptoSuite;
+import org.pqcreadiness.agility.Intent;
+import org.pqcreadiness.agility.Mode;
 import org.pqcreadiness.agility.Suites;
 
 import java.util.Arrays;
@@ -104,6 +106,25 @@ class HybridKeyEstablishmentTest {
 
         assertEquals(
                 "malformed key-establishment wire for suite " + suite.id(),
+                exception.getMessage());
+    }
+
+    @Test
+    void rejectsUnsupportedMlKemParameterSet() throws Exception {
+        String unsupportedAlgorithm = "ml-kem-768";
+        CryptoSuite suite = new CryptoSuite(
+                "KE-UNSUPPORTED-MLKEM",
+                Intent.KEY_ESTABLISHMENT,
+                Mode.PQC_ONLY,
+                null,
+                unsupportedAlgorithm);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> kem.generateRecipientKeys(suite));
+
+        assertEquals(
+                "Unsupported ML-KEM parameter set: " + unsupportedAlgorithm,
                 exception.getMessage());
     }
 }
